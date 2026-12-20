@@ -152,7 +152,7 @@ export function App() {
     <div className="app">
       <aside className="sidebar">
         <header className="brand">
-          <span className="logo">🧭</span>
+          <img className="logo" src="/favicon.svg" alt="" width={26} height={26} />
           <div>
             <h1>Travel Animator</h1>
             <p>Animated travel maps for every mode of transport</p>
