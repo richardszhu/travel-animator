@@ -150,7 +150,8 @@ export class Timeline {
   }
 
   private fit(points: LngLat[], zoomOut = 0): Camera {
-    const f = fitBounds(bbox(points), this.vp.width, this.vp.height, this.pad, 0.4, 15);
+    const maxZoom = this.trip.settings.mapStyle === 'satellite' ? 12 : 15;
+    const f = fitBounds(bbox(points), this.vp.width, this.vp.height, this.pad, 0.4, maxZoom);
     // On a globe a hemisphere is the most you can see anyway; keep the globe filling the frame.
     const minZoom = this.trip.settings.projection === 'globe' ? 1.25 + Math.log2(Math.min(this.vp.width, this.vp.height) / 540) : 0.4;
     return { center: f.center, zoom: Math.max(minZoom, f.zoom - zoomOut) };
@@ -165,10 +166,13 @@ export class Timeline {
     const leg = this.trip.legs[i];
     const pos = pointAt(leg.coords, leg.cum, p);
     const zMid = fit.zoom - 0.35;
-    const zEnd = Math.min(fit.zoom + 0.9, 15);
+    // Come down to at least `stopZoom` at departure/arrival so every stop is readable,
+    // zooming out mid-leg as far as needed to show the whole leg.
+    const zEnd = Math.min(Math.max(fit.zoom + 0.9, this.trip.settings.stopZoom || 0), 15);
     const zoom = zMid + (zEnd - zMid) * (1 - Math.sin(Math.PI * p));
-    // Keep a bit of the leg's overall framing so the destination is visible early.
-    const w = 0.8;
+    // Mid-leg, lean towards the leg's overall framing so the destination comes into view;
+    // at the ends, centre on the vehicle (it would be off-screen when zoomed in on a long leg).
+    const w = 1 - 0.2 * Math.sin(Math.PI * p);
     const cLng = nearestLng(fit.center[0], pos[0]);
     const center: LngLat = [
       lngFromMercX(mercX(pos[0]) * w + mercX(cLng) * (1 - w)),

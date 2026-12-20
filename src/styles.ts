@@ -54,11 +54,12 @@ export const MAP_STYLES: MapStyleDef[] = [
           type: 'raster',
           tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
           tileSize: 256,
-          maxzoom: 18,
+          maxzoom: 17,
         },
       },
       layers: [
-        { id: 'bg', type: 'background', paint: { 'background-color': '#0a1020' } },
+        // deep-ocean colour shows through where high-zoom imagery is missing (open sea)
+        { id: 'bg', type: 'background', paint: { 'background-color': '#0b3048' } },
         { id: 'esri', type: 'raster', source: 'esri' },
       ],
     }),

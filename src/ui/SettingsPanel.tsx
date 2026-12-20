@@ -26,6 +26,7 @@ export function SettingsPanel({ settings, onChange }: { settings: Partial<Settin
         onChange={(v) => set('camera', v)}
       />
       <Range label="Tilt" value={s.pitch} min={0} max={60} step={5} suffix="°" onChange={(v) => set('pitch', v)} />
+      <Range label="Stop zoom" value={s.stopZoom} min={0} max={12} step={0.5} onChange={(v) => set('stopZoom', v)} />
 
       <h4>Video</h4>
       <Seg
@@ -51,6 +52,13 @@ export function SettingsPanel({ settings, onChange }: { settings: Partial<Settin
       <h4>Look</h4>
       <Range label="Line width" value={s.lineWidth} min={1} max={10} step={0.5} onChange={(v) => set('lineWidth', v)} />
       <Range label="Icon size" value={s.iconScale} min={0.5} max={2} step={0.1} suffix="×" onChange={(v) => set('iconScale', v)} />
+      <Seg label="Markers" value={s.markerStyle} options={[['dot', '● Dots'], ['pin', '📍 Pins']]} onChange={(v) => set('markerStyle', v)} />
+      <Seg
+        label="Vehicles"
+        value={s.vehicleStyle}
+        options={[['badge', 'Badges'], ['topdown', 'Top-down']]}
+        onChange={(v) => set('vehicleStyle', v)}
+      />
       <Seg label="Units" value={s.units} options={[['km', 'km'], ['mi', 'miles']]} onChange={(v) => set('units', v)} />
       <Check label="Stop labels" value={s.showLabels} onChange={(v) => set('showLabels', v)} />
       <Check label="Title card" value={s.showTitle} onChange={(v) => set('showTitle', v)} />

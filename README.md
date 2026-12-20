@@ -11,6 +11,14 @@ It covers every travel mode: flights, helicopters, trains, subways, trams, buses
   WebCodecs and produces **MP4 (H.264)**, or **WebM (VP9)** where H.264 isn't available. Supported sizes are 16:9, 9:16, 1:1 and 4:5, from 720p to 4K, at 24, 30 or 60 fps.
 - **CLI rendering**: `npm run render -- route.json` renders a video headlessly.
 
+![The Travel Animator app: route editor on the left, map preview on the right](docs/images/app.jpg)
+
+| Default map style | Satellite globe, pins and top-down vehicles |
+|---|---|
+| ![Subway through central London](docs/images/light-london.jpg) | ![Eurostar from London to Paris](docs/images/sat-eurostar.jpg) |
+| ![Ferry from Nice to Corsica on the real ferry line](docs/images/light-ferry.jpg) | ![Flight from Rome to Tokyo on the globe](docs/images/sat-flight.jpg) |
+| ![Flight from Osaka to Honolulu across the Pacific](docs/images/light-pacific.jpg) | ![Train from Tokyo to Kyoto](docs/images/sat-kyoto.jpg) |
+
 ## Quick start
 
 ```bash
@@ -35,20 +43,26 @@ which outputs WebM; run `npx playwright install chromium` once in that case. On 
 
 ## Route JSON format
 
+One stop per line, each with the same explicit fields, so a route can be checked by reading down the list:
+
 ```jsonc
 {
   "title": "Around the World",
-  "subtitle": "Summer 2026",
-  "settings": { "aspect": "16:9", "resolution": 1080, "mapStyle": "liberty", "projection": "globe" },
+  "settings": {                                   // only what differs from the defaults
+    "mapStyle": "satellite",
+    "markerStyle": "pin"
+  },
   "stops": [
     { "name": "London", "lat": 51.507, "lng": -0.128 },
-    { "name": "Paris", "coords": [2.352, 48.857], "mode": "train",
-      "via": [[1.81, 50.93]] },                       // pass through the Channel Tunnel
-    { "query": "Tokyo, Japan", "mode": "flight" },    // geocoded
-    "Kyoto"                                           // bare string = geocoded, mode chosen by distance
+    { "mode": "train", "name": "Paris", "lat": 48.857, "lng": 2.352, "via": [[1.81, 50.93]] },   // through the Channel Tunnel
+    { "mode": "flight", "name": "Tokyo", "query": "Tokyo, Japan" },                              // no coordinates: looked up
+    { "mode": "train", "name": "Kyoto", "lat": 35.012, "lng": 135.768 }
   ]
 }
 ```
+
+Give `lat`/`lng` whenever you can: a place looked up by name can land in the wrong spot (there are three Queenstowns).
+The app's JSON tab and **Download** write routes in this layout.
 
 A stop's `mode` is **how you travelled to it**, so the first stop has no mode.
 
@@ -79,6 +93,10 @@ A stop's `mode` is **how you travelled to it**, so the first stop has no mode.
 | `lineWidth`, `iconScale` | Look of lines and icons |
 | `intro`, `outro` | Seconds to hold the overview at the start and end |
 | `units` | `km` `mi` |
+| `stopZoom` | Minimum zoom at every departure and arrival so each stop is readable (default `5`; `0` only frames the leg) |
+| `markerStyle` | `dot` or `pin` (red map pins with labels underneath) |
+| `vehicleStyle` | `badge` (emoji in a circle) or `topdown` (white airliner, cars/trains/boats seen from above, turned to the route) |
+| `modeStyles` | Per-mode overrides, e.g. `{"flight": {"color": "#8ec5ff", "dash": "twotone"}}`; dash is `solid`, `dashed`, `dotted` or `twotone` (coloured line with a white dashed centre) |
 | `showLabels` `showTitle` `showLegInfo` `showStats` `showUpcoming` | Toggle overlays |
 
 In the JSON tab, **Copy baked** copies the route with every coordinate and road/ferry geometry written in, so it renders later

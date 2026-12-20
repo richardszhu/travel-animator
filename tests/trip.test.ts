@@ -1,14 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { normalizeMode } from '../src/modes';
-import { autoMode, parseTripJson, resolveTrip, validateTrip } from '../src/trip';
+import { autoMode, formatTrip, parseTripJson, resolveTrip, validateTrip } from '../src/trip';
 
 describe('parseTripJson', () => {
   it('parses the bundled example', () => {
     const r = parseTripJson(readFileSync('examples/world-tour.json', 'utf8'));
     expect(r.errors).toEqual([]);
     expect(r.trip!.stops).toHaveLength(14);
-    expect(r.trip!.settings!.projection).toBe('globe');
+    expect(r.trip!.stops[3]).toMatchObject({ mode: 'train', name: 'Paris Gare du Nord' });
   });
 
   it('reports useful errors', () => {
@@ -80,5 +80,28 @@ describe('sea path', () => {
     expect(r.legs[0].path).toBe('sea');
     expect(r.legs[0].coords.length).toBeGreaterThan(10);
     expect(r.legs[0].routingFallback).toBeUndefined();
+  });
+});
+
+describe('formatTrip', () => {
+  it('writes one stop per line and round-trips through the parser', () => {
+    const trip = validateTrip({
+      title: 'T',
+      settings: { speed: 1.5, fps: 30 },
+      stops: [
+        { name: 'San Diego', lat: 32.7157, lng: -117.1611 },
+        { name: 'New York', mode: 'flight' },
+        { name: 'Hampi', mode: 'train', path: 'road', lat: 15.335, lng: 76.46, via: [[75, 15]] },
+        'Bengaluru',
+      ],
+    }).trip!;
+    const text = formatTrip(trip);
+    expect(text).toContain('{ "mode": "flight", "name": "New York" }');
+    expect(text).toContain('{ "mode": "train", "name": "Hampi", "lat": 15.335, "lng": 76.46, "path": "road", "via": [[75, 15]] }');
+    expect(text).not.toContain('"fps"'); // default
+    const again = parseTripJson(text).trip!;
+    expect(again.stops.slice(0, 3)).toEqual(trip.stops.slice(0, 3));
+    expect(again.stops[3]).toEqual({ name: 'Bengaluru' }); // looked up by name, same as before
+    expect(again.settings).toEqual({ speed: 1.5 });
   });
 });

@@ -1,5 +1,10 @@
 import type { DashStyle, ModeId, PathKind } from './modes';
 
+export interface ModeStyle {
+  color?: string;
+  dash?: DashStyle;
+}
+
 export type LngLat = [number, number];
 
 export type Aspect = '16:9' | '9:16' | '1:1' | '4:5';
@@ -31,6 +36,14 @@ export interface Settings {
   /** Seconds the final overview is held. */
   outro: number;
   units: 'km' | 'mi';
+  /** Minimum zoom at every departure/arrival so stops stay readable (0 = only frame the leg). */
+  stopZoom: number;
+  /** Stop markers: small dots or red map pins. */
+  markerStyle: 'dot' | 'pin';
+  /** Vehicles: round emoji badges or top-down silhouettes that turn with the route. */
+  vehicleStyle: 'badge' | 'topdown';
+  /** Per-mode colour / line style overrides, e.g. { "flight": { "color": "#8ec5ff", "dash": "twotone" } }. */
+  modeStyles: Partial<Record<ModeId, ModeStyle>>;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -52,6 +65,10 @@ export const DEFAULT_SETTINGS: Settings = {
   intro: 1.5,
   outro: 2.5,
   units: 'km',
+  stopZoom: 5,
+  markerStyle: 'dot',
+  vehicleStyle: 'badge',
+  modeStyles: {},
 };
 
 /** A stop as written by the user (UI or JSON). */

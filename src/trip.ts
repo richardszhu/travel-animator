@@ -158,6 +158,27 @@ function validateSettings(raw: unknown): { settings: Partial<Settings>; errors: 
   pick('units', oneOf(['km', 'mi']), 'must be "km" or "mi"');
   for (const k of ['showLabels', 'showTitle', 'showLegInfo', 'showStats', 'showUpcoming'] as const)
     pick(k, bool, 'must be true or false');
+  pick('stopZoom', range(0, 16), 'must be between 0 and 16');
+  pick('markerStyle', oneOf(['dot', 'pin']), 'must be "dot" or "pin"');
+  pick('vehicleStyle', oneOf(['badge', 'topdown']), 'must be "badge" or "topdown"');
+  if (r.modeStyles !== undefined) {
+    const ms = r.modeStyles as Record<string, unknown>;
+    if (!ms || typeof ms !== 'object') errors.push('settings.modeStyles must be an object keyed by mode');
+    else {
+      const styles: Settings['modeStyles'] = {};
+      for (const [k, v] of Object.entries(ms)) {
+        const m = normalizeMode(k);
+        const st = v as Record<string, unknown>;
+        if (!m) errors.push(`settings.modeStyles: unknown mode "${k}"`);
+        else if (!st || typeof st !== 'object') errors.push(`settings.modeStyles.${k} must be an object`);
+        else if (st.dash !== undefined && !['solid', 'dashed', 'dotted', 'twotone'].includes(st.dash as string))
+          errors.push(`settings.modeStyles.${k}.dash must be solid, dashed, dotted or twotone`);
+        else if (st.color !== undefined && typeof st.color !== 'string') errors.push(`settings.modeStyles.${k}.color must be a string`);
+        else styles[m] = { color: st.color as string | undefined, dash: st.dash as any };
+      }
+      out.modeStyles = styles;
+    }
+  }
   return { settings: out, errors };
 }
 
@@ -272,6 +293,7 @@ export async function resolveTrip(input: TripInput, opts: ResolveOptions = {}): 
     const b: LngLat = [to.lng, to.lat];
     const mode = normalizeMode(s.mode) ?? autoMode(haversineKm(a, b));
     const def = MODES[mode];
+    const ms = settings.modeStyles?.[mode] ?? {};
     const path = s.path && s.path !== 'auto' ? s.path : def.path;
     let coords: LngLat[];
     let fallback = false;
@@ -289,8 +311,8 @@ export async function resolveTrip(input: TripInput, opts: ResolveOptions = {}): 
       from,
       to,
       mode,
-      color: s.color || def.color,
-      dash: def.dash,
+      color: s.color || ms.color || def.color,
+      dash: ms.dash || def.dash,
       path,
       coords,
       cum,
@@ -333,3 +355,46 @@ export function bakeTrip(input: TripInput, resolved: ResolvedTrip): TripInput {
 }
 
 const round = (v: number) => Math.round(v * 1e5) / 1e5;
+
+/**
+ * Format a trip for people to read: one stop per line, fields in a fixed order
+ * ({ "mode": "flight", "name": "Tokyo", "lat": 35.68, "lng": 139.69 }), and only the settings that
+ * differ from the defaults. Parses back to the same trip.
+ */
+export function formatTrip(trip: TripInput): string {
+  const settings: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(trip.settings ?? {}))
+    if (JSON.stringify(v) !== JSON.stringify((DEFAULT_SETTINGS as unknown as Record<string, unknown>)[k])) settings[k] = v;
+  const lines = ['{'];
+  if (trip.title) lines.push(`  "title": ${JSON.stringify(trip.title)},`);
+  if (trip.subtitle) lines.push(`  "subtitle": ${JSON.stringify(trip.subtitle)},`);
+  if (Object.keys(settings).length) {
+    const entries = Object.entries(settings).map(([k, v]) => `    ${JSON.stringify(k)}: ${inline(v)}`);
+    lines.push('  "settings": {', entries.join(',\n'), '  },');
+  }
+  lines.push('  "stops": [');
+  trip.stops.forEach((s, i) => {
+    lines.push(`    ${stopToText(s)}${i < trip.stops.length - 1 ? ',' : ''}`);
+  });
+  lines.push('  ]', '}');
+  return lines.join('\n') + '\n';
+}
+
+/** One stop as a single-line JSON object, with the fields in a fixed, readable order. */
+const STOP_KEY_ORDER: (keyof StopInput)[] = ['mode', 'name', 'query', 'lat', 'lng', 'coords', 'path', 'via', 'geometry', 'duration', 'dwell', 'color', 'hideLabel'];
+/** Compact single-line JSON with spaces after separators: { "a": 1, "b": [1, 2] }. */
+function inline(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(inline).join(', ')}]`;
+  if (v && typeof v === 'object')
+    return `{ ${Object.entries(v)
+      .filter(([, x]) => x !== undefined)
+      .map(([k, x]) => `${JSON.stringify(k)}: ${inline(x)}`)
+      .join(', ')} }`;
+  return JSON.stringify(v);
+}
+
+function stopToText(s: StopInput): string {
+  const keys = [...STOP_KEY_ORDER, ...(Object.keys(s) as (keyof StopInput)[]).filter((k) => !STOP_KEY_ORDER.includes(k))];
+  const parts = keys.filter((k) => s[k] !== undefined && !(k === 'query' && s.query === s.name)).map((k) => `${JSON.stringify(k)}: ${inline(s[k])}`);
+  return `{ ${parts.join(', ')} }`;
+}

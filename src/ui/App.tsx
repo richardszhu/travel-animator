@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { exportVideo, type ExportProgress, type ExportResult } from '../engine/exporter';
 import { Stage } from '../engine/stage';
 import { formatDistance } from '../geo';
-import { resolveTrip } from '../trip';
+import { resolveTrip, validateTrip } from '../trip';
 import type { ResolvedTrip, Settings, TripInput } from '../types';
 import { SAMPLE_TRIP } from '../sample';
 import { JsonEditor } from './JsonEditor';
@@ -16,7 +16,11 @@ function loadSaved(): TripInput {
   try {
     // fall back to the key used before the rename so saved trips survive
     const raw = localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem('route-animator:trip:v1');
-    if (raw) return JSON.parse(raw);
+    if (raw) {
+      // run it through the parser so shorthand (bare place-name strings, aliases) is normalised
+      const r = validateTrip(JSON.parse(raw));
+      if (r.trip) return r.trip;
+    }
   } catch {
     /* ignore */
   }
@@ -152,7 +156,7 @@ export function App() {
     <div className="app">
       <aside className="sidebar">
         <header className="brand">
-          <span className="logo">🧭</span>
+          <img className="logo" src="/favicon.svg" alt="" width={26} height={26} />
           <div>
             <h1>Travel Animator</h1>
             <p>Animated travel maps for every mode of transport</p>

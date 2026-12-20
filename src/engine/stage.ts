@@ -104,7 +104,8 @@ export class Stage {
   private setupLayers() {
     const map = this.map;
     const s = this.trip!.settings;
-    for (const id of ['rv-upcoming', 'rv-casing', 'rv-solid', 'rv-dashed', 'rv-dotted']) if (map.getLayer(id)) map.removeLayer(id);
+    for (const id of ['rv-upcoming', 'rv-casing', 'rv-solid', 'rv-dashed', 'rv-dotted', 'rv-twotone'])
+      if (map.getLayer(id)) map.removeLayer(id);
     if (map.getSource(SRC)) map.removeSource(SRC);
     map.addSource(SRC, { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, tolerance: 0.2 });
     const w = s.lineWidth;
@@ -125,18 +126,26 @@ export class Stage {
       layout: { 'line-cap': 'round', 'line-join': 'round' },
       paint: { 'line-color': dark ? 'rgba(0,0,0,0.55)' : 'rgba(255,255,255,0.9)', 'line-width': w + 3 },
     });
-    const dashLayer = (id: string, dash: string, arr?: number[]) =>
+    const dashLayer = (id: string, dash: string | string[], arr?: number[]) =>
       map.addLayer({
         id,
         type: 'line',
         source: SRC,
-        filter: ['all', ['==', ['get', 'kind'], 'done'], ['==', ['get', 'dash'], dash]],
+        filter: ['all', ['==', ['get', 'kind'], 'done'], ['in', ['get', 'dash'], ['literal', ([] as string[]).concat(dash)]]],
         layout: { 'line-cap': dash === 'solid' ? 'round' : 'butt', 'line-join': 'round' },
         paint: { 'line-color': ['get', 'color'], 'line-width': w, ...(arr ? { 'line-dasharray': arr } : {}) },
       });
-    dashLayer('rv-solid', 'solid');
+    dashLayer('rv-solid', ['solid', 'twotone']);
     dashLayer('rv-dashed', 'dashed', [2, 1.2]);
     dashLayer('rv-dotted', 'dotted', [0.6, 1.1]);
+    map.addLayer({
+      id: 'rv-twotone',
+      type: 'line',
+      source: SRC,
+      filter: ['all', ['==', ['get', 'kind'], 'done'], ['==', ['get', 'dash'], 'twotone']],
+      layout: { 'line-cap': 'butt', 'line-join': 'round' },
+      paint: { 'line-color': '#ffffff', 'line-width': Math.max(1, w * 0.4), 'line-dasharray': [2.5, 2] },
+    });
   }
 
   private updateLines(st: FrameState) {
@@ -167,11 +176,10 @@ export class Stage {
     const ll: LngLat = [nearestLng(p[0], c.lng), p[1]];
     const pt = this.map.project(ll);
     if (!Number.isFinite(pt.x) || !Number.isFinite(pt.y)) return null;
-    if (this.trip?.settings.projection === 'globe' && this.map.getZoom() < 7) {
-      // Behind the globe? Unprojecting the screen point lands somewhere else on the front face.
-      const back = this.map.unproject(pt);
-      if (angularDeg([back.lng, back.lat], ll) > 0.5) return null;
-    }
+    // Behind the globe or beyond the horizon? Then unprojecting the screen point lands somewhere
+    // else entirely, and drawing it would leave a "ghost" marker on screen.
+    const back = this.map.unproject(pt);
+    if (!Number.isFinite(back.lat) || angularDeg([back.lng, back.lat], ll) > 0.25) return null;
     return { x: pt.x, y: pt.y };
   };
 
