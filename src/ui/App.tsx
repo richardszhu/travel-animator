@@ -130,7 +130,7 @@ export function App() {
         signal: ctl.signal,
         onProgress: (p) => setExporting((x) => ({ ...x, progress: p })),
       });
-      setExporting({ result, url: URL.createObjectURL(result.blob) });
+      setExporting({ result, url: URL.createObjectURL(result.blob!) });
     } catch (e) {
       if ((e as Error).name === 'AbortError') setExporting(null);
       else setExporting({ error: (e as Error).message });
@@ -220,7 +220,7 @@ export function App() {
                 <p className="muted">
                   {exporting.result.extension.toUpperCase()} · {exporting.result.codec.toUpperCase()} · {stage?.outputWidth}×
                   {stage?.outputHeight} · {exporting.result.seconds.toFixed(1)}s ·{' '}
-                  {(exporting.result.blob.size / 1e6).toFixed(1)} MB
+                  {(exporting.result.bytes / 1e6).toFixed(1)} MB
                 </p>
                 <div className="row">
                   <a className="button primary" href={exporting.url} download={`${fileName}.${exporting.result.extension}`}>
