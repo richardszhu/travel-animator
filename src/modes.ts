@@ -9,7 +9,8 @@ export type PathKind =
   | 'foot' // routed on footpaths
   | 'sea'; // follows real ferry lines from OpenStreetMap (falls back to a curve)
 
-export type DashStyle = 'solid' | 'dashed' | 'dotted';
+/** `twotone`: a solid line with a white dashed centre stripe. */
+export type DashStyle = 'solid' | 'dashed' | 'dotted' | 'twotone';
 
 export interface ModeDef {
   id: ModeId;

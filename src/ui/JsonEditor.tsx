@@ -149,4 +149,9 @@ Settings
   iconScale   0.3 – 3
   intro/outro seconds to hold the overview
   units       "km" | "mi"
+  stopZoom    0 – 16  minimum zoom at each stop (default 5)
+  markerStyle "dot" | "pin"
+  vehicleStyle "badge" | "topdown"
+  modeStyles  { "flight": { "color": "#8ec5ff", "dash": "twotone" }, … }
+              dash: solid | dashed | dotted | twotone
   showLabels, showTitle, showLegInfo, showStats, showUpcoming: true/false`;

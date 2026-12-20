@@ -1,5 +1,5 @@
 import { formatDistance } from '../geo';
-import { MODES } from '../modes';
+import { MODES, type ModeId } from '../modes';
 import type { LngLat, ResolvedTrip } from '../types';
 import type { FrameState } from './timeline';
 
@@ -43,119 +43,155 @@ export function drawOverlay(o: OverlayContext) {
   ctx.clearRect(0, 0, width, height);
   ctx.textBaseline = 'middle';
 
-  const legColorInto = (i: number) => (i === 0 ? trip.legs[0]?.color ?? '#333' : trip.legs[i - 1].color);
-
   // ---- stop markers -------------------------------------------------------------------------
-  const occupied: Box[] = [];
-  const shown: { i: number; x: number; y: number; r: number }[] = [];
+  // A place visited several times (e.g. a home airport) gets one marker and one label.
+  interface Place {
+    key: string;
+    name: string;
+    hideLabel: boolean;
+    lng: number;
+    lat: number;
+    reveal: number;
+    last: number; // most recent revealed stop index
+    color: string;
+    x: number;
+    y: number;
+  }
+  const places = new Map<string, Place>();
   trip.stops.forEach((stop, i) => {
     const r = state.stopReveal[i];
     if (r <= 0) return;
-    const p = o.project([stop.lng, stop.lat]);
-    if (!p) return;
-    shown.push({ i, x: p.x, y: p.y, r });
+    const key = `${stop.name}|${stop.lat.toFixed(3)}|${stop.lng.toFixed(3)}`;
+    const color = i === 0 ? trip.legs[0]?.color ?? '#e5484d' : trip.legs[i - 1].color;
+    const prev = places.get(key);
+    if (prev) {
+      prev.reveal = Math.max(prev.reveal, r);
+      prev.last = i;
+    } else
+      places.set(key, { key, name: stop.name, hideLabel: stop.hideLabel, lng: stop.lng, lat: stop.lat, reveal: r, last: i, color, x: 0, y: 0 });
   });
+  const shown: Place[] = [];
+  for (const pl of places.values()) {
+    const p = o.project([pl.lng, pl.lat]);
+    if (!p) continue;
+    pl.x = p.x;
+    pl.y = p.y;
+    shown.push(pl);
+  }
+  const pin = s.markerStyle === 'pin';
+  const pinH = 17 * unit * s.iconScale;
   for (const m of shown) {
-    const rad = 5.5 * unit * s.iconScale * m.r;
+    const k = Math.max(0, m.reveal);
     ctx.save();
-    ctx.shadowColor = 'rgba(0,0,0,0.35)';
-    ctx.shadowBlur = 4 * unit;
-    ctx.beginPath();
-    ctx.arc(m.x, m.y, Math.max(0, rad), 0, Math.PI * 2);
-    ctx.fillStyle = '#fff';
-    ctx.fill();
+    if (pin) {
+      // map pin whose tip sits on the location, popping up from the tip
+      ctx.translate(m.x, m.y);
+      ctx.scale(k, k);
+      const r = pinH * 0.36;
+      const cy = -pinH + r;
+      ctx.shadowColor = 'rgba(0,0,0,0.4)';
+      ctx.shadowBlur = 4 * unit;
+      ctx.shadowOffsetY = 1.5 * unit;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.bezierCurveTo(-r * 0.35, -pinH * 0.3, -r, cy + r * 0.55, -r, cy);
+      ctx.arc(0, cy, r, Math.PI, 0);
+      ctx.bezierCurveTo(r, cy + r * 0.55, r * 0.35, -pinH * 0.3, 0, 0);
+      ctx.fillStyle = '#e5484d';
+      ctx.fill();
+      ctx.shadowColor = 'transparent';
+      ctx.beginPath();
+      ctx.arc(0, cy, r * 0.42, 0, Math.PI * 2);
+      ctx.fillStyle = '#fff';
+      ctx.fill();
+    } else {
+      const rad = 5.5 * unit * s.iconScale * k;
+      ctx.shadowColor = 'rgba(0,0,0,0.35)';
+      ctx.shadowBlur = 4 * unit;
+      ctx.beginPath();
+      ctx.arc(m.x, m.y, rad, 0, Math.PI * 2);
+      ctx.fillStyle = '#fff';
+      ctx.fill();
+      ctx.shadowColor = 'transparent';
+      ctx.beginPath();
+      ctx.arc(m.x, m.y, rad * 0.55, 0, Math.PI * 2);
+      ctx.fillStyle = m.color;
+      ctx.fill();
+    }
     ctx.restore();
-    ctx.beginPath();
-    ctx.arc(m.x, m.y, Math.max(0, rad * 0.55), 0, Math.PI * 2);
-    ctx.fillStyle = legColorInto(m.i);
-    ctx.fill();
   }
 
   // ---- vehicle -----------------------------------------------------------------------------
-  let vehicleBox: Box | null = null;
+  const occupied: Box[] = [];
   if (state.vehicle && state.phase !== 'outro') {
     const leg = trip.legs[state.vehicle.leg];
     const p = o.project(state.vehicle.pos);
     const q = o.project(state.vehicle.ahead);
-    if (p) {
+    // fade in at the origin, fade out on arrival so nothing is left parked on top of a stop
+    const alpha =
+      state.phase === 'transition' ? Math.min(1, state.segT * 2.5) : state.phase === 'dwell' ? Math.max(0, 1 - state.segT * 2.5) : 1;
+    if (p && alpha > 0) {
       const mode = MODES[leg.mode];
-      const size = 30 * unit * s.iconScale;
-      vehicleBox = { x: p.x - size / 2, y: p.y - size / 2, w: size, h: size };
+      const heading = q && (q.x !== p.x || q.y !== p.y) ? Math.atan2(q.x - p.x, -(q.y - p.y)) : 0;
+      let size = 30 * unit * s.iconScale;
+      if (mode.rotates && s.vehicleStyle === 'topdown') size *= 1.15 + 0.3 * Math.sin(Math.PI * state.progress); // "climb"
+      if (alpha > 0.5) occupied.push({ x: p.x - size / 2, y: p.y - size / 2, w: size, h: size });
       ctx.save();
+      ctx.globalAlpha = alpha;
       ctx.translate(p.x, p.y);
-      if (mode.rotates) {
-        const ang = q && (q.x !== p.x || q.y !== p.y) ? Math.atan2(q.x - p.x, -(q.y - p.y)) : 0;
-        ctx.rotate(ang);
-        const k = size / 24;
-        ctx.scale(k, k);
-        ctx.translate(-12, -12);
-        ctx.shadowColor = 'rgba(0,0,0,0.45)';
-        ctx.shadowBlur = 6;
-        ctx.shadowOffsetY = 3;
-        ctx.lineJoin = 'round';
-        ctx.lineWidth = 2.2;
-        ctx.strokeStyle = '#ffffff';
-        ctx.stroke(plane());
-        ctx.shadowColor = 'transparent';
-        ctx.fillStyle = leg.color;
-        ctx.fill(plane());
-      } else {
-        const rad = size * 0.62;
-        ctx.shadowColor = 'rgba(0,0,0,0.4)';
-        ctx.shadowBlur = 8 * unit;
-        ctx.shadowOffsetY = 2 * unit;
-        ctx.beginPath();
-        ctx.arc(0, 0, rad, 0, Math.PI * 2);
-        ctx.fillStyle = '#fff';
-        ctx.fill();
-        ctx.shadowColor = 'transparent';
-        ctx.lineWidth = 2.5 * unit * s.iconScale;
-        ctx.strokeStyle = leg.color;
-        ctx.stroke();
-        ctx.font = `${Math.round(size * 0.66)}px ${EMOJI_FONT}`;
-        ctx.textAlign = 'center';
-        ctx.fillText(mode.emoji, 0, size * 0.04);
-      }
+      drawVehicle(ctx, mode.id, heading, size, leg.color, s.vehicleStyle, unit, state.progress);
       ctx.restore();
     }
   }
-  if (vehicleBox) occupied.push(vehicleBox);
 
-  // ---- stop labels (newest first gets priority) --------------------------------------------
+  // ---- stop labels ---------------------------------------------------------------------------
   if (s.showLabels) {
-    const fs = 12.5 * unit;
-    ctx.font = `600 ${fs}px ${FONT}`;
-    const ordered = [...shown].sort((a, b) => b.i - a.i);
-    // keep the current origin and destination labels on top priority
+    const fs = 14 * unit;
+    ctx.font = `650 ${fs}px ${FONT}`;
+    // current destination and origin first, then the most recently visited
+    const cur = trip.legs[state.leg];
+    const rank = (m: Place) => {
+      if (cur && m.lng === cur.to.lng && m.lat === cur.to.lat && m.name === cur.to.name) return 1e6;
+      if (cur && m.lng === cur.from.lng && m.lat === cur.from.lat && m.name === cur.from.name) return 1e6 - 1;
+      return m.last;
+    };
+    const ordered = [...shown].sort((a, b) => rank(b) - rank(a));
+    const pinBoxes: Box[] = pin ? shown.map((m) => ({ x: m.x - pinH * 0.36, y: m.y - pinH, w: pinH * 0.72, h: pinH })) : [];
     for (const m of ordered) {
-      const stop = trip.stops[m.i];
-      if (stop.hideLabel) continue;
-      const text = stop.name;
+      if (m.hideLabel) continue;
+      const text = m.name;
       const tw = ctx.measureText(text).width;
       const w = tw + fs * 1.3;
       const h = fs * 1.9;
-      const gap = 9 * unit;
-      const candidates: Box[] = [
-        { x: m.x + gap, y: m.y - h / 2, w, h },
-        { x: m.x - gap - w, y: m.y - h / 2, w, h },
-        { x: m.x - w / 2, y: m.y - gap - h, w, h },
-        { x: m.x - w / 2, y: m.y + gap, w, h },
-      ];
-      const box = candidates.find(
-        (b) => b.x >= 2 && b.y >= 2 && b.x + b.w <= width - 2 && b.y + b.h <= height - 2 && !occupied.some((o2) => overlaps(o2, b)),
-      );
+      const gap = 8 * unit;
+      const candidates: Box[] = pin
+        ? [
+            { x: m.x - w / 2, y: m.y + 3 * unit, w, h },
+            { x: m.x + pinH * 0.45, y: m.y - pinH * 0.64 - h / 2, w, h },
+            { x: m.x - pinH * 0.45 - w, y: m.y - pinH * 0.64 - h / 2, w, h },
+            { x: m.x - w / 2, y: m.y - pinH - 3 * unit - h, w, h },
+          ]
+        : [
+            { x: m.x + gap, y: m.y - h / 2, w, h },
+            { x: m.x - gap - w, y: m.y - h / 2, w, h },
+            { x: m.x - w / 2, y: m.y - gap - h, w, h },
+            { x: m.x - w / 2, y: m.y + gap, w, h },
+          ];
+      const fits = (b: Box) =>
+        b.x >= 2 && b.y >= 2 && b.x + b.w <= width - 2 && b.y + b.h <= height - 2 && !occupied.some((o2) => overlaps(o2, b));
+      const box = candidates.find((b) => fits(b) && !pinBoxes.some((pb) => overlaps(pb, b))) ?? candidates.find(fits);
       if (!box) continue;
       occupied.push(box);
-      const sc = Math.max(0, m.r);
+      const sc = Math.max(0, m.reveal);
       ctx.save();
       ctx.translate(box.x + box.w / 2, box.y + box.h / 2);
       ctx.scale(sc, sc);
       ctx.globalAlpha = Math.min(1, sc);
-      ctx.shadowColor = 'rgba(0,0,0,0.25)';
+      ctx.shadowColor = 'rgba(0,0,0,0.3)';
       ctx.shadowBlur = 6 * unit;
       ctx.shadowOffsetY = 1.5 * unit;
       roundRect(ctx, -w / 2, -h / 2, w, h, h / 2);
-      ctx.fillStyle = 'rgba(255,255,255,0.96)';
+      ctx.fillStyle = 'rgba(255,255,255,0.97)';
       ctx.fill();
       ctx.shadowColor = 'transparent';
       ctx.fillStyle = '#1c2024';
@@ -303,5 +339,159 @@ export function drawOverlay(o: OverlayContext) {
     ctx.fillStyle = 'rgba(255,255,255,0.75)';
     ctx.fillText(o.attribution, width - 6 * unit, height - 6 * unit);
     ctx.restore();
+  }
+}
+
+/** Draw a vehicle centred at the origin. `heading` is screen radians, 0 = up. */
+function drawVehicle(
+  ctx: CanvasRenderingContext2D,
+  mode: ModeId,
+  heading: number,
+  size: number,
+  color: string,
+  style: 'badge' | 'topdown',
+  unit: number,
+  progress: number,
+) {
+  const def = MODES[mode];
+  if (def.rotates) {
+    ctx.rotate(heading);
+    const k = size / 24;
+    ctx.scale(k, k);
+    ctx.translate(-12, -12);
+    ctx.lineJoin = 'round';
+    if (style === 'topdown') {
+      // white airliner with a shadow that drops further away while it is "up in the air"
+      const alt = Math.sin(Math.PI * progress);
+      ctx.shadowColor = 'rgba(0,0,0,0.45)';
+      ctx.shadowBlur = 3 + 5 * alt;
+      ctx.shadowOffsetX = 1 + 4 * alt;
+      ctx.shadowOffsetY = 1.5 + 5 * alt;
+      ctx.fillStyle = '#ffffff';
+      ctx.fill(plane());
+      ctx.shadowColor = 'transparent';
+      ctx.lineWidth = 0.5;
+      ctx.strokeStyle = 'rgba(60,70,90,0.55)';
+      ctx.stroke(plane());
+    } else {
+      ctx.shadowColor = 'rgba(0,0,0,0.45)';
+      ctx.shadowBlur = 6;
+      ctx.shadowOffsetY = 3;
+      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = '#ffffff';
+      ctx.stroke(plane());
+      ctx.shadowColor = 'transparent';
+      ctx.fillStyle = color;
+      ctx.fill(plane());
+    }
+    return;
+  }
+
+  const shape = topdownShape(mode);
+  if (style === 'topdown' && shape) {
+    ctx.rotate(heading);
+    const k = size / 24;
+    ctx.scale(k, k);
+    ctx.shadowColor = 'rgba(0,0,0,0.45)';
+    ctx.shadowBlur = 3;
+    ctx.shadowOffsetY = 1.5;
+    shape(ctx, color);
+    return;
+  }
+
+  // round badge with an emoji
+  const rad = size * 0.62;
+  ctx.shadowColor = 'rgba(0,0,0,0.4)';
+  ctx.shadowBlur = 8 * unit;
+  ctx.shadowOffsetY = 2 * unit;
+  ctx.beginPath();
+  ctx.arc(0, 0, rad, 0, Math.PI * 2);
+  ctx.fillStyle = '#fff';
+  ctx.fill();
+  ctx.shadowColor = 'transparent';
+  ctx.lineWidth = 2.5 * unit;
+  ctx.strokeStyle = color;
+  ctx.stroke();
+  ctx.font = `${Math.round(size * 0.66)}px ${EMOJI_FONT}`;
+  ctx.textAlign = 'center';
+  ctx.fillText(def.emoji, 0, size * 0.04);
+}
+
+type ShapeFn = (ctx: CanvasRenderingContext2D, color: string) => void;
+
+/** Simple top-down silhouettes in a 24-unit box centred on 0,0, facing up. */
+function topdownShape(mode: ModeId): ShapeFn | null {
+  const rr = (ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number | number[]) => {
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, r);
+  };
+  const outline = (ctx: CanvasRenderingContext2D) => {
+    ctx.shadowColor = 'transparent';
+    ctx.lineWidth = 0.9;
+    ctx.strokeStyle = '#ffffff';
+    ctx.stroke();
+  };
+  switch (mode) {
+    case 'car':
+    case 'motorcycle':
+      return (ctx, color) => {
+        const w = mode === 'motorcycle' ? 6 : 10;
+        rr(ctx, -w / 2, -10, w, 20, 3.5);
+        ctx.fillStyle = color;
+        ctx.fill();
+        outline(ctx);
+        // windscreen + rear window
+        ctx.fillStyle = 'rgba(20,30,45,0.85)';
+        rr(ctx, -w / 2 + 1.3, -5.5, w - 2.6, 3.6, 1);
+        ctx.fill();
+        rr(ctx, -w / 2 + 1.5, 4.5, w - 3, 2.4, 1);
+        ctx.fill();
+      };
+    case 'bus':
+      return (ctx, color) => {
+        rr(ctx, -5, -12, 10, 24, 2.5);
+        ctx.fillStyle = color;
+        ctx.fill();
+        outline(ctx);
+        ctx.fillStyle = 'rgba(255,255,255,0.85)';
+        rr(ctx, -3.2, -9, 6.4, 17, 1.5);
+        ctx.fill();
+        ctx.fillStyle = color;
+        for (let y = -6; y < 8; y += 4.5) ctx.fillRect(-3.2, y, 6.4, 1);
+      };
+    case 'train':
+    case 'subway':
+    case 'tram':
+      return (ctx, color) => {
+        // three carriages with a rounded nose
+        for (let c = 0; c < 3; c++) {
+          const y0 = -13 + c * 9;
+          rr(ctx, -3.6, y0, 7.2, 8.2, c === 0 ? [3.6, 3.6, 1, 1] : 1);
+          ctx.fillStyle = '#ffffff';
+          ctx.fill();
+          ctx.shadowColor = 'transparent';
+          ctx.fillStyle = color;
+          ctx.fillRect(-1.3, y0 + 1, 2.6, 6.2);
+        }
+      };
+    case 'ferry':
+    case 'cruise':
+      return (ctx, color) => {
+        ctx.beginPath();
+        ctx.moveTo(0, -12);
+        ctx.quadraticCurveTo(6, -5, 5.5, 4);
+        ctx.lineTo(5, 11);
+        ctx.lineTo(-5, 11);
+        ctx.lineTo(-5.5, 4);
+        ctx.quadraticCurveTo(-6, -5, 0, -12);
+        ctx.fillStyle = '#ffffff';
+        ctx.fill();
+        ctx.shadowColor = 'transparent';
+        ctx.fillStyle = color;
+        rr(ctx, -3, -3, 6, 10, 1.5);
+        ctx.fill();
+      };
+    default:
+      return null;
   }
 }

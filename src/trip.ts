@@ -158,6 +158,27 @@ function validateSettings(raw: unknown): { settings: Partial<Settings>; errors: 
   pick('units', oneOf(['km', 'mi']), 'must be "km" or "mi"');
   for (const k of ['showLabels', 'showTitle', 'showLegInfo', 'showStats', 'showUpcoming'] as const)
     pick(k, bool, 'must be true or false');
+  pick('stopZoom', range(0, 16), 'must be between 0 and 16');
+  pick('markerStyle', oneOf(['dot', 'pin']), 'must be "dot" or "pin"');
+  pick('vehicleStyle', oneOf(['badge', 'topdown']), 'must be "badge" or "topdown"');
+  if (r.modeStyles !== undefined) {
+    const ms = r.modeStyles as Record<string, unknown>;
+    if (!ms || typeof ms !== 'object') errors.push('settings.modeStyles must be an object keyed by mode');
+    else {
+      const styles: Settings['modeStyles'] = {};
+      for (const [k, v] of Object.entries(ms)) {
+        const m = normalizeMode(k);
+        const st = v as Record<string, unknown>;
+        if (!m) errors.push(`settings.modeStyles: unknown mode "${k}"`);
+        else if (!st || typeof st !== 'object') errors.push(`settings.modeStyles.${k} must be an object`);
+        else if (st.dash !== undefined && !['solid', 'dashed', 'dotted', 'twotone'].includes(st.dash as string))
+          errors.push(`settings.modeStyles.${k}.dash must be solid, dashed, dotted or twotone`);
+        else if (st.color !== undefined && typeof st.color !== 'string') errors.push(`settings.modeStyles.${k}.color must be a string`);
+        else styles[m] = { color: st.color as string | undefined, dash: st.dash as any };
+      }
+      out.modeStyles = styles;
+    }
+  }
   return { settings: out, errors };
 }
 
@@ -272,6 +293,7 @@ export async function resolveTrip(input: TripInput, opts: ResolveOptions = {}): 
     const b: LngLat = [to.lng, to.lat];
     const mode = normalizeMode(s.mode) ?? autoMode(haversineKm(a, b));
     const def = MODES[mode];
+    const ms = settings.modeStyles?.[mode] ?? {};
     const path = s.path && s.path !== 'auto' ? s.path : def.path;
     let coords: LngLat[];
     let fallback = false;
@@ -289,8 +311,8 @@ export async function resolveTrip(input: TripInput, opts: ResolveOptions = {}): 
       from,
       to,
       mode,
-      color: s.color || def.color,
-      dash: def.dash,
+      color: s.color || ms.color || def.color,
+      dash: ms.dash || def.dash,
       path,
       coords,
       cum,
@@ -333,3 +355,4 @@ export function bakeTrip(input: TripInput, resolved: ResolvedTrip): TripInput {
 }
 
 const round = (v: number) => Math.round(v * 1e5) / 1e5;
+

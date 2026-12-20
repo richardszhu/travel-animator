@@ -79,6 +79,10 @@ A stop's `mode` is **how you travelled to it**, so the first stop has no mode.
 | `lineWidth`, `iconScale` | Look of lines and icons |
 | `intro`, `outro` | Seconds to hold the overview at the start and end |
 | `units` | `km` `mi` |
+| `stopZoom` | Minimum zoom at every departure and arrival so each stop is readable (default `5`; `0` only frames the leg) |
+| `markerStyle` | `dot` or `pin` (red map pins with labels underneath) |
+| `vehicleStyle` | `badge` (emoji in a circle) or `topdown` (white airliner, cars/trains/boats seen from above, turned to the route) |
+| `modeStyles` | Per-mode overrides, e.g. `{"flight": {"color": "#8ec5ff", "dash": "twotone"}}`; dash is `solid`, `dashed`, `dotted` or `twotone` (coloured line with a white dashed centre) |
 | `showLabels` `showTitle` `showLegInfo` `showStats` `showUpcoming` | Toggle overlays |
 
 In the JSON tab, **Copy baked** copies the route with every coordinate and road/ferry geometry written in, so it renders later
