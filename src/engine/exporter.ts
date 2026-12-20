@@ -3,6 +3,7 @@ import {
   CanvasSource,
   Mp4OutputFormat,
   Output,
+  StreamTarget,
   WebMOutputFormat,
   canEncodeVideo,
   type VideoCodec,
@@ -17,7 +18,9 @@ export interface ExportProgress {
 }
 
 export interface ExportResult {
-  blob: Blob;
+  /** The encoded file, unless it was streamed to `opts.sink`. */
+  blob: Blob | null;
+  bytes: number;
   extension: 'mp4' | 'webm';
   codec: VideoCodec;
   frames: number;
@@ -43,7 +46,13 @@ async function pickFormat(width: number, height: number, pref: ContainerPref) {
  */
 export async function exportVideo(
   stage: Stage,
-  opts: { onProgress?: (p: ExportProgress) => void; signal?: AbortSignal; container?: ContainerPref } = {},
+  opts: {
+    onProgress?: (p: ExportProgress) => void;
+    signal?: AbortSignal;
+    container?: ContainerPref;
+    /** Stream the file out in chunks instead of keeping it in memory (used by the CLI for long videos). */
+    sink?: (data: Uint8Array, position: number) => Promise<void>;
+  } = {},
 ): Promise<ExportResult> {
   const tl = stage.timeline;
   const trip = stage.trip;
@@ -53,9 +62,21 @@ export async function exportVideo(
   const canvas = stage.compositeCanvas();
   const { codec, ext } = await pickFormat(canvas.width, canvas.height, opts.container ?? 'auto');
 
-  const target = new BufferTarget();
+  let bytes = 0;
+  const sink = opts.sink;
+  const target = sink
+    ? new StreamTarget(
+        new WritableStream({
+          async write(chunk) {
+            bytes = Math.max(bytes, chunk.position + chunk.data.byteLength);
+            await sink(chunk.data, chunk.position);
+          },
+        }),
+        { chunked: true, chunkSize: 4 * 1024 * 1024 },
+      )
+    : new BufferTarget();
   const output = new Output({
-    format: ext === 'mp4' ? new Mp4OutputFormat({ fastStart: 'in-memory' }) : new WebMOutputFormat(),
+    format: ext === 'mp4' ? new Mp4OutputFormat({ fastStart: sink ? false : 'in-memory' }) : new WebMOutputFormat(),
     target,
   });
   // ~8 Mbps at 1080p30, scaled with pixel count and frame rate
@@ -78,9 +99,10 @@ export async function exportVideo(
     await output.cancel().catch(() => {});
     throw e;
   }
-  const buf = target.buffer!;
+  const buf = target instanceof BufferTarget ? target.buffer! : null;
   return {
-    blob: new Blob([buf], { type: ext === 'mp4' ? 'video/mp4' : 'video/webm' }),
+    blob: buf ? new Blob([buf], { type: ext === 'mp4' ? 'video/mp4' : 'video/webm' }) : null,
+    bytes: buf ? buf.byteLength : bytes,
     extension: ext,
     codec,
     frames,

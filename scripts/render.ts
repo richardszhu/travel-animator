@@ -9,7 +9,7 @@
  * page produces. Uses your installed Google Chrome when available (needed for H.264/MP4), falling
  * back to Playwright's Chromium (which produces WebM/VP9).
  */
-import { mkdirSync, readFileSync } from 'node:fs';
+import { closeSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeSync } from 'node:fs';
 import { dirname, extname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser } from 'playwright';
@@ -115,7 +115,8 @@ async function main() {
   const base = input.replace(/\.[^.]+$/, '').split('/').pop()!;
 
   const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-  const server = await createServer({ root, logLevel: 'error', server: { port: 0, host: '127.0.0.1' } });
+  const server = await createServer({ root, logLevel: 'error', // no HMR / file watching: editing the source mid-render must not reload the page
+    server: { port: 0, host: '127.0.0.1', hmr: false, watch: null } });
   await server.listen();
   const addr = server.httpServer!.address();
   const port = typeof addr === 'object' && addr ? addr.port : 5173;
@@ -129,7 +130,7 @@ async function main() {
         return;
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
-        const crashed = /closed|crash|Target/i.test(msg);
+        const crashed = /closed|crash|Target|context was destroyed/i.test(msg);
         if (!crashed || attempt >= MAX_ATTEMPTS) throw e;
         console.warn(`browser died mid-render (${msg.split('\n')[0]}); retrying (${attempt + 1}/${MAX_ATTEMPTS})…`);
       }
@@ -142,7 +143,7 @@ async function main() {
 async function renderOnce(args: Args, trip: unknown, base: string, port: number, t0: number) {
   const browser = await launch(args.headed);
   try {
-    const page = await browser.newPage({ viewport: { width: 1280, height: 1280 }, acceptDownloads: true });
+    const page = await browser.newPage({ viewport: { width: 1280, height: 1280 } });
     page.on('console', (m) => {
       const text = m.text();
       if (text.startsWith('[travel-animator]')) console.log(text.slice('[travel-animator]'.length).trim());
@@ -152,20 +153,34 @@ async function renderOnce(args: Args, trip: unknown, base: string, port: number,
     await page.goto(`http://127.0.0.1:${port}/?headless`);
     await page.waitForFunction(() => (window as any).__travelAnimatorReady === true, null, { timeout: 60000 });
 
-    const downloadP = page.waitForEvent('download', { timeout: 0 });
-    downloadP.catch(() => {}); // surfaced through evaluate() below if the page dies
-    const info = await page.evaluate(
-      ([t, o]) => window.travelAnimator.render(t, o as any),
-      [trip, { overrides: args.overrides, fileName: base, container: args.container, frame: args.frame }] as const,
-    );
-    const download = await downloadP;
-    let out = args.output ?? `out/${base}.${info.extension}`;
+    // The page streams the encoded file to us chunk by chunk; write it straight to disk.
+    const tmp = resolve(`out/.partial-${process.pid}`);
+    mkdirSync(dirname(tmp), { recursive: true });
+    const fd = openSync(tmp, 'w');
+    let out: string;
+    let info: Awaited<ReturnType<Window['travelAnimator']['render']>>;
+    try {
+      await page.exposeFunction('__writeChunk', (b64: string, position: number) => {
+        const buf = Buffer.from(b64, 'base64');
+        writeSync(fd, buf, 0, buf.length, position);
+      });
+      info = await page.evaluate(
+        ([t, o]) => window.travelAnimator.render(t, o as any),
+        [trip, { overrides: args.overrides, container: args.container, frame: args.frame }] as const,
+      );
+    } catch (e) {
+      closeSync(fd);
+      rmSync(tmp, { force: true });
+      throw e;
+    }
+    closeSync(fd);
+    out = args.output ?? `out/${base}.${info.extension}`;
     if (args.output && extname(args.output).slice(1) !== info.extension) {
       console.warn(`note: browser produced ${info.extension.toUpperCase()}; saving with .${info.extension}`);
       out = args.output.replace(/\.[^.\/]*$/, '') + `.${info.extension}`;
     }
     mkdirSync(dirname(resolve(out)), { recursive: true });
-    await download.saveAs(out);
+    renameSync(tmp, out);
     const secs = ((Date.now() - t0) / 1000).toFixed(1);
     console.log(
       `✔ ${out}  ${info.width}x${info.height}  ${info.codec}  ${info.seconds.toFixed(1)}s video  ` +
