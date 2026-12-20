@@ -11,6 +11,14 @@ It covers every travel mode: flights, helicopters, trains, subways, trams, buses
   WebCodecs and produces **MP4 (H.264)**, or **WebM (VP9)** where H.264 isn't available. Supported sizes are 16:9, 9:16, 1:1 and 4:5, from 720p to 4K, at 24, 30 or 60 fps.
 - **CLI rendering**: `npm run render -- route.json` renders a video headlessly.
 
+![The Travel Animator app: route editor on the left, map preview on the right](docs/images/app.jpg)
+
+| Default map style | Satellite globe, pins and top-down vehicles |
+|---|---|
+| ![Subway through central London](docs/images/light-london.jpg) | ![Eurostar from London to Paris](docs/images/sat-eurostar.jpg) |
+| ![Ferry from Nice to Corsica on the real ferry line](docs/images/light-ferry.jpg) | ![Flight from Rome to Tokyo on the globe](docs/images/sat-flight.jpg) |
+| ![Flight from Osaka to Honolulu across the Pacific](docs/images/light-pacific.jpg) | ![Train from Tokyo to Kyoto](docs/images/sat-kyoto.jpg) |
+
 ## Quick start
 
 ```bash
