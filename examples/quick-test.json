@@ -1,0 +1,9 @@
+{
+  "title": "Quick Test",
+  "settings": { "aspect": "16:9", "resolution": 720, "fps": 30, "speed": 2, "intro": 0.8, "outro": 1 },
+  "stops": [
+    { "name": "San Francisco", "lat": 37.7749, "lng": -122.4194 },
+    { "name": "Oakland", "lat": 37.8044, "lng": -122.2712, "mode": "car" },
+    { "name": "Los Angeles", "lat": 34.0522, "lng": -118.2437, "mode": "flight" }
+  ]
+}

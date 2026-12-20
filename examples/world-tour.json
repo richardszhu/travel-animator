@@ -1,0 +1,31 @@
+{
+  "title": "Around the World in 13 Legs",
+  "subtitle": "London · Paris · Riviera · Rome · Japan · Hawaiʻi",
+  "settings": {
+    "aspect": "16:9",
+    "resolution": 1080,
+    "fps": 30,
+    "mapStyle": "liberty",
+    "projection": "globe",
+    "camera": "follow",
+    "speed": 1
+  },
+  "stops": [
+    { "name": "Buckingham Palace", "lat": 51.50136, "lng": -0.14189 },
+    { "name": "Westminster Abbey", "lat": 51.49929, "lng": -0.12731, "mode": "walk" },
+    { "name": "St Pancras", "lat": 51.53056, "lng": -0.12595, "mode": "subway" },
+    { "name": "Paris Gare du Nord", "lat": 48.88097, "lng": 2.35530, "mode": "train",
+      "via": [[1.15, 51.09], [1.81, 50.93], [3.07, 50.64]] },
+    { "name": "Eiffel Tower", "lat": 48.85837, "lng": 2.29448, "mode": "bike" },
+    { "name": "Lyon", "lat": 45.76404, "lng": 4.83566, "mode": "car" },
+    { "name": "Nice", "lat": 43.70313, "lng": 7.26608, "mode": "bus" },
+    { "name": "Bastia, Corsica", "lat": 42.70278, "lng": 9.45000, "mode": "ferry" },
+    { "name": "Rome", "lat": 41.90278, "lng": 12.49636, "mode": "flight" },
+    { "name": "Tokyo", "lat": 35.67620, "lng": 139.65031, "mode": "flight" },
+    { "name": "Kyoto", "lat": 35.01164, "lng": 135.76803, "mode": "train",
+      "via": [[138.39, 34.97], [136.88, 35.17]] },
+    { "name": "Osaka", "lat": 34.69374, "lng": 135.50217, "mode": "motorcycle" },
+    { "name": "Honolulu", "lat": 21.30694, "lng": -157.85833, "mode": "flight" },
+    { "name": "Maui", "lat": 20.88933, "lng": -156.47292, "mode": "helicopter" }
+  ]
+}
