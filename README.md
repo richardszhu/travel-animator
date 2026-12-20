@@ -35,20 +35,26 @@ which outputs WebM; run `npx playwright install chromium` once in that case. On 
 
 ## Route JSON format
 
+One stop per line, each with the same explicit fields, so a route can be checked by reading down the list:
+
 ```jsonc
 {
   "title": "Around the World",
-  "subtitle": "Summer 2026",
-  "settings": { "aspect": "16:9", "resolution": 1080, "mapStyle": "liberty", "projection": "globe" },
+  "settings": {                                   // only what differs from the defaults
+    "mapStyle": "satellite",
+    "markerStyle": "pin"
+  },
   "stops": [
     { "name": "London", "lat": 51.507, "lng": -0.128 },
-    { "name": "Paris", "coords": [2.352, 48.857], "mode": "train",
-      "via": [[1.81, 50.93]] },                       // pass through the Channel Tunnel
-    { "query": "Tokyo, Japan", "mode": "flight" },    // geocoded
-    "Kyoto"                                           // bare string = geocoded, mode chosen by distance
+    { "mode": "train", "name": "Paris", "lat": 48.857, "lng": 2.352, "via": [[1.81, 50.93]] },   // through the Channel Tunnel
+    { "mode": "flight", "name": "Tokyo", "query": "Tokyo, Japan" },                              // no coordinates: looked up
+    { "mode": "train", "name": "Kyoto", "lat": 35.012, "lng": 135.768 }
   ]
 }
 ```
+
+Give `lat`/`lng` whenever you can: a place looked up by name can land in the wrong spot (there are three Queenstowns).
+The app's JSON tab and **Download** write routes in this layout.
 
 A stop's `mode` is **how you travelled to it**, so the first stop has no mode.
 

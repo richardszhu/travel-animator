@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { MODE_IDS, PATH_KINDS } from '../modes';
 import { STYLE_IDS } from '../styles';
-import { bakeTrip, parseTripJson } from '../trip';
+import { bakeTrip, formatTrip, parseTripJson } from '../trip';
 import type { ResolvedTrip, TripInput } from '../types';
 
 export function JsonEditor({
@@ -13,7 +13,7 @@ export function JsonEditor({
   resolved: ResolvedTrip | null;
   onApply: (t: TripInput) => void;
 }) {
-  const [text, setText] = useState(() => JSON.stringify(trip, null, 2));
+  const [text, setText] = useState(() => formatTrip(trip));
   const [dirty, setDirty] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
   const [warnings, setWarnings] = useState<string[]>([]);
@@ -21,7 +21,7 @@ export function JsonEditor({
 
   // follow outside edits while the user has no unsaved changes
   useEffect(() => {
-    if (!dirty) setText(JSON.stringify(trip, null, 2));
+    if (!dirty) setText(formatTrip(trip));
   }, [trip, dirty]);
 
   const apply = () => {
@@ -34,8 +34,8 @@ export function JsonEditor({
     }
   };
 
-  const download = (obj: unknown, name: string) => {
-    const url = URL.createObjectURL(new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' }));
+  const download = (text: string, name: string) => {
+    const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
     const a = document.createElement('a');
     a.href = url;
     a.download = name;
@@ -86,7 +86,7 @@ export function JsonEditor({
         </button>
         <button
           onClick={() => {
-            setText(JSON.stringify(trip, null, 2));
+            setText(formatTrip(trip));
             setDirty(false);
             setErrors([]);
           }}
@@ -94,7 +94,7 @@ export function JsonEditor({
         >
           Revert
         </button>
-        <button onClick={() => download(trip, 'route.json')}>Download</button>
+        <button onClick={() => download(formatTrip(trip), 'route.json')}>Download</button>
         <button onClick={copyBaked} disabled={!resolved} title="Copy JSON with coordinates and road geometry included, for offline/CLI rendering">
           Copy baked
         </button>
@@ -110,13 +110,12 @@ export function JsonEditor({
 
 const REFERENCE = `{
   "title": "Optional title",
-  "subtitle": "Optional subtitle",
   "settings": { ...optional, see Style tab... },
   "stops": [
     { "name": "London", "lat": 51.507, "lng": -0.128 },
-    { "name": "Paris", "coords": [2.352, 48.857], "mode": "train" },
-    { "query": "Tokyo, Japan", "mode": "flight" },
-    "Kyoto"                      // a bare string is geocoded
+    { "mode": "train", "name": "Paris", "lat": 48.857, "lng": 2.352 },
+    { "mode": "flight", "name": "Tokyo", "query": "Tokyo, Japan" },
+    "Kyoto"                      // a bare string is looked up by name
   ]
 }
 

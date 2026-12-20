@@ -356,3 +356,45 @@ export function bakeTrip(input: TripInput, resolved: ResolvedTrip): TripInput {
 
 const round = (v: number) => Math.round(v * 1e5) / 1e5;
 
+/**
+ * Format a trip for people to read: one stop per line, fields in a fixed order
+ * ({ "mode": "flight", "name": "Tokyo", "lat": 35.68, "lng": 139.69 }), and only the settings that
+ * differ from the defaults. Parses back to the same trip.
+ */
+export function formatTrip(trip: TripInput): string {
+  const settings: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(trip.settings ?? {}))
+    if (JSON.stringify(v) !== JSON.stringify((DEFAULT_SETTINGS as unknown as Record<string, unknown>)[k])) settings[k] = v;
+  const lines = ['{'];
+  if (trip.title) lines.push(`  "title": ${JSON.stringify(trip.title)},`);
+  if (trip.subtitle) lines.push(`  "subtitle": ${JSON.stringify(trip.subtitle)},`);
+  if (Object.keys(settings).length) {
+    const entries = Object.entries(settings).map(([k, v]) => `    ${JSON.stringify(k)}: ${inline(v)}`);
+    lines.push('  "settings": {', entries.join(',\n'), '  },');
+  }
+  lines.push('  "stops": [');
+  trip.stops.forEach((s, i) => {
+    lines.push(`    ${stopToText(s)}${i < trip.stops.length - 1 ? ',' : ''}`);
+  });
+  lines.push('  ]', '}');
+  return lines.join('\n') + '\n';
+}
+
+/** One stop as a single-line JSON object, with the fields in a fixed, readable order. */
+const STOP_KEY_ORDER: (keyof StopInput)[] = ['mode', 'name', 'query', 'lat', 'lng', 'coords', 'path', 'via', 'geometry', 'duration', 'dwell', 'color', 'hideLabel'];
+/** Compact single-line JSON with spaces after separators: { "a": 1, "b": [1, 2] }. */
+function inline(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(inline).join(', ')}]`;
+  if (v && typeof v === 'object')
+    return `{ ${Object.entries(v)
+      .filter(([, x]) => x !== undefined)
+      .map(([k, x]) => `${JSON.stringify(k)}: ${inline(x)}`)
+      .join(', ')} }`;
+  return JSON.stringify(v);
+}
+
+function stopToText(s: StopInput): string {
+  const keys = [...STOP_KEY_ORDER, ...(Object.keys(s) as (keyof StopInput)[]).filter((k) => !STOP_KEY_ORDER.includes(k))];
+  const parts = keys.filter((k) => s[k] !== undefined && !(k === 'query' && s.query === s.name)).map((k) => `${JSON.stringify(k)}: ${inline(s[k])}`);
+  return `{ ${parts.join(', ')} }`;
+}
