@@ -5,12 +5,15 @@ setWorkerUrl(workerUrl);
 import { angularDeg, nearestLng, sliceTo } from '../geo';
 import { getStyleDef, loadStyle } from '../styles';
 import type { LngLat, ResolvedTrip, Settings } from '../types';
+import majorCities from '../data/major-cities.json';
 import { drawOverlay } from './overlay';
 import { Timeline, type FrameState } from './timeline';
 import { logicalSize, outputSize } from './size';
 
 export { logicalSize, outputSize };
 
+const CITY_SRC = 'rv-cities';
+const CITY_LAYER = 'rv-major-cities';
 const SRC = 'rv-lines';
 
 /**
@@ -53,6 +56,8 @@ export class Stage {
   }
 
   /** Load (or reload) a resolved trip. Recreates the map only when size/style/projection change. */
+  private vehicles3d: import('./vehicles3d').VehicleRenderer | null = null;
+
   async load(trip: ResolvedTrip): Promise<void> {
     const s = trip.settings;
     const logical = logicalSize(s.aspect);
@@ -70,6 +75,10 @@ export class Stage {
       this.ready = this.createMap(s);
     }
     await this.ready;
+    if (s.vehicleStyle === '3d' && !this.vehicles3d) {
+      const { VehicleRenderer } = await import('./vehicles3d'); // three.js loads only when needed
+      this.vehicles3d = new VehicleRenderer();
+    }
     this.timeline = new Timeline(trip, logical);
     this.lastLineKey = '';
     this.setupLayers();
@@ -101,6 +110,45 @@ export class Stage {
     map.on('styleimagemissing', () => {});
   }
 
+  /**
+   * Street styles label cities from their vector tiles, which at continental zooms leave out some
+   * very large cities (e.g. New York, which only appears as the state). This adds a layer of major
+   * cities styled exactly like the map's own city labels, placed ahead of them so it wins
+   * collisions: a city the tiles already label is not drawn twice, and a missing one appears.
+   */
+  private addMajorCityLabels() {
+    const map = this.map;
+    if (map.getLayer(CITY_LAYER)) map.removeLayer(CITY_LAYER);
+    if (map.getSource(CITY_SRC)) map.removeSource(CITY_SRC);
+    const base = map.getStyle().layers.find((l) => l.id === 'label_city');
+    if (!base || base.type !== 'symbol') return;
+    map.addSource(CITY_SRC, {
+      type: 'geojson',
+      data: {
+        type: 'FeatureCollection',
+        features: (majorCities.cities as [string, number, number][]).map(([name, lng, lat]) => ({
+          type: 'Feature',
+          properties: { name },
+          geometry: { type: 'Point', coordinates: [lng, lat] },
+        })),
+      },
+    });
+    const layers = map.getStyle().layers;
+    const after = layers.findIndex((l) => l.id === 'label_city_capital');
+    const before = layers[Math.max(after, layers.indexOf(base)) + 1]?.id;
+    map.addLayer(
+      {
+        id: CITY_LAYER,
+        type: 'symbol',
+        source: CITY_SRC,
+        minzoom: base.minzoom ?? 3,
+        layout: { ...base.layout, 'text-field': ['get', 'name'] },
+        paint: { ...base.paint },
+      },
+      before,
+    );
+  }
+
   private setupLayers() {
     const map = this.map;
     const s = this.trip!.settings;
@@ -108,6 +156,7 @@ export class Stage {
       if (map.getLayer(id)) map.removeLayer(id);
     if (map.getSource(SRC)) map.removeSource(SRC);
     map.addSource(SRC, { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, tolerance: 0.2 });
+    this.addMajorCityLabels();
     const w = s.lineWidth;
     const dark = getStyleDef(s.mapStyle).dark;
     map.addLayer({
@@ -188,7 +237,7 @@ export class Stage {
     if (!this.timeline || !this.trip || !this.map) return null;
     const st = this.timeline.stateAt(t);
     this.lastState = st;
-    this.map.jumpTo({ center: st.camera.center, zoom: st.camera.zoom, pitch: this.trip.settings.pitch, bearing: 0 });
+    this.map.jumpTo({ center: st.camera.center, zoom: st.camera.zoom, pitch: this.timeline.pitchAt(st.camera.zoom), bearing: 0 });
     this.updateLines(st);
     this.drawOverlayNow(st);
     return st;
@@ -208,6 +257,8 @@ export class Stage {
       project: this.project,
       dark: def.dark,
       attribution: def.attribution,
+      pitch: this.map.getPitch(),
+      vehicles3d: this.vehicles3d,
     });
   }
 

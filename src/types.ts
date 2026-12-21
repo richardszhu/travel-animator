@@ -40,8 +40,8 @@ export interface Settings {
   stopZoom: number;
   /** Stop markers: small dots or red map pins. */
   markerStyle: 'dot' | 'pin';
-  /** Vehicles: round emoji badges or top-down silhouettes that turn with the route. */
-  vehicleStyle: 'badge' | 'topdown';
+  /** Vehicles: round emoji badges, flat top-down silhouettes, or low-poly 3D models; the last two turn with the route. */
+  vehicleStyle: 'badge' | 'topdown' | '3d';
   /** Per-mode colour / line style overrides, e.g. { "flight": { "color": "#8ec5ff", "dash": "twotone" } }. */
   modeStyles: Partial<Record<ModeId, ModeStyle>>;
 }
@@ -96,6 +96,8 @@ export interface StopInput {
   dwell?: number;
   /** Hide this stop's label. */
   hideLabel?: boolean;
+  /** Only passed through (e.g. an airport connection): drawn smaller and tagged "layover", with a shorter pause. */
+  layover?: boolean;
 }
 
 export interface TripInput {
@@ -110,6 +112,7 @@ export interface ResolvedStop {
   lng: number;
   lat: number;
   hideLabel: boolean;
+  layover: boolean;
   dwell?: number;
 }
 

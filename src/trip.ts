@@ -112,6 +112,8 @@ export function validateTrip(raw: unknown): ParseResult {
     }
     if (typeof r.color === 'string') stop.color = r.color;
     if (r.hideLabel === true) stop.hideLabel = true;
+    if (r.layover === true) stop.layover = true;
+    else if (r.layover !== undefined && r.layover !== false) errors.push(`${where}.layover must be true or false`);
     if (i === 0 && stop.mode) warnings.push('stops[0].mode is ignored: a stop\'s mode is how you travelled TO it');
     if (i > 0 && !stop.mode) warnings.push(`${where}: no mode given; it will be chosen from the distance`);
     stops.push(stop);
@@ -160,7 +162,7 @@ function validateSettings(raw: unknown): { settings: Partial<Settings>; errors: 
     pick(k, bool, 'must be true or false');
   pick('stopZoom', range(0, 16), 'must be between 0 and 16');
   pick('markerStyle', oneOf(['dot', 'pin']), 'must be "dot" or "pin"');
-  pick('vehicleStyle', oneOf(['badge', 'topdown']), 'must be "badge" or "topdown"');
+  pick('vehicleStyle', oneOf(['badge', 'topdown', '3d']), 'must be "badge", "topdown" or "3d"');
   if (r.modeStyles !== undefined) {
     const ms = r.modeStyles as Record<string, unknown>;
     if (!ms || typeof ms !== 'object') errors.push('settings.modeStyles must be an object keyed by mode');
@@ -281,7 +283,7 @@ export async function resolveTrip(input: TripInput, opts: ResolveOptions = {}): 
       ll = [place.lng, place.lat];
       if (!name) name = place.name;
     }
-    stops.push({ name: name || `Stop ${i + 1}`, lng: ll[0], lat: ll[1], hideLabel: !!s.hideLabel, dwell: s.dwell });
+    stops.push({ name: name || `Stop ${i + 1}`, lng: ll[0], lat: ll[1], hideLabel: !!s.hideLabel, layover: !!s.layover, dwell: s.dwell });
   }
 
   const legs: Leg[] = [];
@@ -381,7 +383,7 @@ export function formatTrip(trip: TripInput): string {
 }
 
 /** One stop as a single-line JSON object, with the fields in a fixed, readable order. */
-const STOP_KEY_ORDER: (keyof StopInput)[] = ['mode', 'name', 'query', 'lat', 'lng', 'coords', 'path', 'via', 'geometry', 'duration', 'dwell', 'color', 'hideLabel'];
+const STOP_KEY_ORDER: (keyof StopInput)[] = ['mode', 'name', 'query', 'lat', 'lng', 'coords', 'path', 'via', 'geometry', 'duration', 'dwell', 'color', 'hideLabel', 'layover'];
 /** Compact single-line JSON with spaces after separators: { "a": 1, "b": [1, 2] }. */
 function inline(v: unknown): string {
   if (Array.isArray(v)) return `[${v.map(inline).join(', ')}]`;

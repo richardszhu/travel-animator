@@ -33,6 +33,21 @@ describe('parseTripJson', () => {
     expect(ok.trip!.stops[0].query).toBe('London');
   });
 
+  it('marks layovers and keeps them when reformatting', () => {
+    const r = validateTrip({
+      stops: [
+        { name: 'A', lat: 0, lng: 0 },
+        { mode: 'flight', name: 'B', lat: 10, lng: 10, layover: true },
+        { mode: 'flight', name: 'C', lat: 20, lng: 20 },
+      ],
+    });
+    expect(r.errors).toEqual([]);
+    expect(r.trip!.stops[1].layover).toBe(true);
+    expect(r.trip!.stops[2].layover).toBeUndefined();
+    expect(formatTrip(r.trip!)).toContain('"layover": true');
+    expect(validateTrip({ stops: [{ lat: 0, lng: 0 }, { lat: 1, lng: 1, layover: 'yes' }] }).errors[0]).toMatch(/layover/);
+  });
+
   it('rejects invalid JSON and single-stop routes', () => {
     expect(parseTripJson('{').errors[0]).toMatch(/Invalid JSON/);
     expect(validateTrip({ stops: [{ lat: 0, lng: 0 }] }).errors[0]).toMatch(/at least 2/);

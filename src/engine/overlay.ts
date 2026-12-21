@@ -2,6 +2,12 @@ import { formatDistance } from '../geo';
 import { MODES, type ModeId } from '../modes';
 import type { LngLat, ResolvedTrip } from '../types';
 import type { FrameState } from './timeline';
+import { model3dFor } from './model3d';
+import { safeInsets } from './size';
+import type { VehicleRenderer } from './vehicles3d';
+
+/** Must match vehicles3d.ts; duplicated so the overlay doesn't import three.js. */
+const FRAME_RADIUS = 0.82;
 
 export interface OverlayContext {
   ctx: CanvasRenderingContext2D;
@@ -13,6 +19,10 @@ export interface OverlayContext {
   project: (p: LngLat) => { x: number; y: number } | null;
   dark: boolean;
   attribution: string;
+  /** Map tilt in degrees. */
+  pitch: number;
+  /** 3D vehicle renderer, present when vehicleStyle is "3d". */
+  vehicles3d?: VehicleRenderer | null;
 }
 
 const FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, Helvetica, Arial, sans-serif';
@@ -40,6 +50,9 @@ export function drawOverlay(o: OverlayContext) {
   const { ctx, width, height, trip, state } = o;
   const s = trip.settings;
   const unit = Math.min(width, height) / 540; // scale UI with the short side
+  // Vertical video is mostly watched on Reels/TikTok/Shorts, whose buttons and caption cover the
+  // top and bottom of the frame: keep the title and route info clear of them.
+  const safe = safeInsets(width, height);
   ctx.clearRect(0, 0, width, height);
   ctx.textBaseline = 'middle';
 
@@ -49,6 +62,8 @@ export function drawOverlay(o: OverlayContext) {
     key: string;
     name: string;
     hideLabel: boolean;
+    /** Every visit was only a layover (one real stay makes it a real place). */
+    layover: boolean;
     lng: number;
     lat: number;
     reveal: number;
@@ -61,14 +76,15 @@ export function drawOverlay(o: OverlayContext) {
   trip.stops.forEach((stop, i) => {
     const r = state.stopReveal[i];
     if (r <= 0) return;
-    const key = `${stop.name}|${stop.lat.toFixed(3)}|${stop.lng.toFixed(3)}`;
+    const key = placeKey(stop);
     const color = i === 0 ? trip.legs[0]?.color ?? '#e5484d' : trip.legs[i - 1].color;
     const prev = places.get(key);
     if (prev) {
       prev.reveal = Math.max(prev.reveal, r);
       prev.last = i;
+      prev.layover = prev.layover && stop.layover;
     } else
-      places.set(key, { key, name: stop.name, hideLabel: stop.hideLabel, lng: stop.lng, lat: stop.lat, reveal: r, last: i, color, x: 0, y: 0 });
+      places.set(key, { key, name: stop.name, hideLabel: stop.hideLabel, layover: stop.layover, lng: stop.lng, lat: stop.lat, reveal: r, last: i, color, x: 0, y: 0 });
   });
   const shown: Place[] = [];
   for (const pl of places.values()) {
@@ -104,6 +120,21 @@ export function drawOverlay(o: OverlayContext) {
       ctx.arc(0, cy, r * 0.42, 0, Math.PI * 2);
       ctx.fillStyle = '#fff';
       ctx.fill();
+    } else if (m.layover) {
+      // hollow ring: passed through, not visited
+      const rad = 4 * unit * s.iconScale * k;
+      ctx.shadowColor = 'rgba(0,0,0,0.3)';
+      ctx.shadowBlur = 3 * unit;
+      ctx.beginPath();
+      ctx.arc(m.x, m.y, rad, 0, Math.PI * 2);
+      ctx.fillStyle = '#fff';
+      ctx.fill();
+      ctx.shadowColor = 'transparent';
+      ctx.beginPath();
+      ctx.arc(m.x, m.y, rad * 0.62, 0, Math.PI * 2);
+      ctx.lineWidth = rad * 0.3;
+      ctx.strokeStyle = m.color;
+      ctx.stroke();
     } else {
       const rad = 5.5 * unit * s.iconScale * k;
       ctx.shadowColor = 'rgba(0,0,0,0.35)';
@@ -133,14 +164,20 @@ export function drawOverlay(o: OverlayContext) {
     if (p && alpha > 0) {
       const mode = MODES[leg.mode];
       const heading = q && (q.x !== p.x || q.y !== p.y) ? Math.atan2(q.x - p.x, -(q.y - p.y)) : 0;
+      const kind3d = s.vehicleStyle === '3d' && o.vehicles3d ? model3dFor(mode.id) : null;
+      if (kind3d && o.vehicles3d) {
+        const box3d = draw3dVehicle(ctx, o.vehicles3d, kind3d, leg.color, p, q, o.pitch, 30 * unit * s.iconScale, state.progress, alpha, unit);
+        if (alpha > 0.5) occupied.push(box3d);
+      } else {
       let size = 30 * unit * s.iconScale;
       if (mode.rotates && s.vehicleStyle === 'topdown') size *= 1.15 + 0.3 * Math.sin(Math.PI * state.progress); // "climb"
       if (alpha > 0.5) occupied.push({ x: p.x - size / 2, y: p.y - size / 2, w: size, h: size });
       ctx.save();
       ctx.globalAlpha = alpha;
       ctx.translate(p.x, p.y);
-      drawVehicle(ctx, mode.id, heading, size, leg.color, s.vehicleStyle, unit, state.progress);
+      drawVehicle(ctx, mode.id, heading, size, leg.color, s.vehicleStyle === 'topdown' ? 'topdown' : 'badge', unit, state.progress);
       ctx.restore();
+      }
     }
   }
 
@@ -156,13 +193,31 @@ export function drawOverlay(o: OverlayContext) {
       return m.last;
     };
     const ordered = [...shown].sort((a, b) => rank(b) - rank(a));
+    // A place you also stayed at keeps its solid dot, but while a layover visit to it is under way
+    // (flying in, or leaving again) its label still says "layover".
+    const layoverNow = new Set<string>();
+    for (const i of [state.leg, state.leg + 1]) {
+      const st = trip.stops[i];
+      if (st?.layover && state.phase !== 'intro' && state.phase !== 'outro') layoverNow.add(placeKey(st));
+    }
     const pinBoxes: Box[] = pin ? shown.map((m) => ({ x: m.x - pinH * 0.36, y: m.y - pinH, w: pinH * 0.72, h: pinH })) : [];
     for (const m of ordered) {
       if (m.hideLabel) continue;
       const text = m.name;
-      const tw = ctx.measureText(text).width;
-      const w = tw + fs * 1.3;
-      const h = fs * 1.9;
+      // a layover gets a smaller label with a muted "layover" tag after the name
+      const isLayover = m.layover || layoverNow.has(m.key);
+      const lfs = m.layover ? fs * 0.82 : fs;
+      const nameFont = m.layover ? `600 ${lfs}px ${FONT}` : `650 ${fs}px ${FONT}`;
+      const tagFont = `500 ${lfs * 0.85}px ${FONT}`;
+      const tag = 'layover';
+      ctx.font = nameFont;
+      const nameW = ctx.measureText(text).width;
+      ctx.font = tagFont;
+      const tagGap = lfs * 0.45;
+      const tagW = isLayover ? tagGap + ctx.measureText(tag).width : 0;
+      const tw = nameW + tagW;
+      const w = tw + lfs * 1.3;
+      const h = lfs * 1.9;
       const gap = 8 * unit;
       const candidates: Box[] = pin
         ? [
@@ -194,9 +249,15 @@ export function drawOverlay(o: OverlayContext) {
       ctx.fillStyle = 'rgba(255,255,255,0.97)';
       ctx.fill();
       ctx.shadowColor = 'transparent';
-      ctx.fillStyle = '#1c2024';
-      ctx.textAlign = 'center';
-      ctx.fillText(text, 0, 0.5 * unit);
+      ctx.textAlign = 'left';
+      ctx.font = nameFont;
+      ctx.fillStyle = m.layover ? '#3b4048' : '#1c2024';
+      ctx.fillText(text, -tw / 2, 0.5 * unit);
+      if (isLayover) {
+        ctx.font = tagFont;
+        ctx.fillStyle = '#8b8d98';
+        ctx.fillText(tag, -tw / 2 + nameW + tagGap, 0.5 * unit);
+      }
       ctx.restore();
     }
   }
@@ -246,12 +307,12 @@ export function drawOverlay(o: OverlayContext) {
     ctx.font = `750 ${fs}px ${FONT}`;
     const tw = ctx.measureText(trip.title).width;
     const pad = 12 * unit;
-    roundRect(ctx, pad, pad, tw + 24 * unit, fs * 2.1, 10 * unit);
+    roundRect(ctx, pad, pad + safe.top, tw + 24 * unit, fs * 2.1, 10 * unit);
     ctx.fillStyle = 'rgba(17,20,28,0.72)';
     ctx.fill();
     ctx.fillStyle = '#fff';
     ctx.textAlign = 'left';
-    ctx.fillText(trip.title, pad + 12 * unit, pad + fs * 1.05 + 0.5 * unit);
+    ctx.fillText(trip.title, pad + 12 * unit, pad + safe.top + fs * 1.05 + 0.5 * unit);
     ctx.restore();
   }
 
@@ -265,12 +326,12 @@ export function drawOverlay(o: OverlayContext) {
     const w = tw + 22 * unit;
     const h = fs * 2.1;
     const pad = 12 * unit;
-    roundRect(ctx, width - pad - w, pad, w, h, 10 * unit);
+    roundRect(ctx, width - pad - w, pad + safe.top, w, h, 10 * unit);
     ctx.fillStyle = 'rgba(17,20,28,0.72)';
     ctx.fill();
     ctx.fillStyle = '#fff';
     ctx.textAlign = 'center';
-    ctx.fillText(text, width - pad - w / 2, pad + h / 2 + 0.5 * unit);
+    ctx.fillText(text, width - pad - w / 2, pad + safe.top + h / 2 + 0.5 * unit);
   }
 
   // ---- leg info chip -------------------------------------------------------------------------
@@ -295,7 +356,7 @@ export function drawOverlay(o: OverlayContext) {
     const w = 18 * unit + emojiW + 8 * unit + labelW + sep + rW + sep + distW + 18 * unit;
     const h = fs * 2.6;
     const x = (width - w) / 2;
-    const y = height - h - 22 * unit + slide;
+    const y = height - safe.bottom - h - 22 * unit + slide;
     ctx.shadowColor = 'rgba(0,0,0,0.3)';
     ctx.shadowBlur = 16 * unit;
     roundRect(ctx, x, y, w, h, h / 2);
@@ -370,8 +431,9 @@ function drawVehicle(
       ctx.fillStyle = '#ffffff';
       ctx.fill(plane());
       ctx.shadowColor = 'transparent';
-      ctx.lineWidth = 0.5;
-      ctx.strokeStyle = 'rgba(60,70,90,0.55)';
+      // a firm outline so the white plane also stands out on pale street maps
+      ctx.lineWidth = 0.75;
+      ctx.strokeStyle = 'rgba(25,35,55,0.75)';
       ctx.stroke(plane());
     } else {
       ctx.shadowColor = 'rgba(0,0,0,0.45)';
@@ -463,16 +525,40 @@ function topdownShape(mode: ModeId): ShapeFn | null {
     case 'subway':
     case 'tram':
       return (ctx, color) => {
-        // three carriages with a rounded nose
-        for (let c = 0; c < 3; c++) {
-          const y0 = -13 + c * 9;
-          rr(ctx, -3.6, y0, 7.2, 8.2, c === 0 ? [3.6, 3.6, 1, 1] : 1);
-          ctx.fillStyle = '#ffffff';
-          ctx.fill();
-          ctx.shadowColor = 'transparent';
-          ctx.fillStyle = color;
-          ctx.fillRect(-1.3, y0 + 1, 2.6, 6.2);
-        }
+        // one streamlined trainset seen from above: a pointed nose, then two carriages,
+        // white body with a coloured stripe down the middle
+        const w = 6.2;
+        const top = -14;
+        const bottom = 13;
+        const body = new Path2D();
+        body.moveTo(0, top);
+        body.bezierCurveTo(w * 0.42, top + 0.4, w / 2, top + 4.5, w / 2, top + 7.5);
+        body.lineTo(w / 2, bottom - 1.2);
+        body.quadraticCurveTo(w / 2, bottom, w / 2 - 1.2, bottom);
+        body.lineTo(-w / 2 + 1.2, bottom);
+        body.quadraticCurveTo(-w / 2, bottom, -w / 2, bottom - 1.2);
+        body.lineTo(-w / 2, top + 7.5);
+        body.bezierCurveTo(-w / 2, top + 4.5, -w * 0.42, top + 0.4, 0, top);
+        ctx.fillStyle = '#ffffff';
+        ctx.fill(body);
+        ctx.shadowColor = 'transparent';
+        ctx.lineWidth = 0.6;
+        ctx.strokeStyle = 'rgba(30,40,60,0.6)';
+        ctx.stroke(body);
+        ctx.save();
+        ctx.clip(body);
+        ctx.fillStyle = color;
+        ctx.fillRect(-1.25, top + 6.5, 2.5, bottom - top - 7.5); // roof stripe
+        ctx.fillStyle = 'rgba(25,35,55,0.9)'; // windscreen
+        ctx.beginPath();
+        ctx.moveTo(0, top + 2.2);
+        ctx.quadraticCurveTo(w * 0.36, top + 3.6, w * 0.36, top + 5.4);
+        ctx.lineTo(-w * 0.36, top + 5.4);
+        ctx.quadraticCurveTo(-w * 0.36, top + 3.6, 0, top + 2.2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(30,40,60,0.55)'; // gaps between carriages
+        for (const y of [-3.2, 4.6]) ctx.fillRect(-w / 2, y, w, 0.7);
+        ctx.restore();
       };
     case 'ferry':
     case 'cruise':
@@ -495,3 +581,58 @@ function topdownShape(mode: ModeId): ShapeFn | null {
       return null;
   }
 }
+
+/**
+ * Draw a 3D vehicle at screen point p, heading towards q, with a soft ground shadow.
+ * Planes climb off the ground mid-flight: the model rises above its shadow and grows a little.
+ * Returns the box it occupies, for label collision.
+ */
+function draw3dVehicle(
+  ctx: CanvasRenderingContext2D,
+  r: VehicleRenderer,
+  kind: ReturnType<typeof model3dFor> & string,
+  color: string,
+  p: { x: number; y: number },
+  q: { x: number; y: number } | null,
+  pitch: number,
+  base: number,
+  progress: number,
+  alpha: number,
+  unit: number,
+): Box {
+  const tilt = (Math.min(Math.max(pitch, 0), 85) * Math.PI) / 180;
+  // screen direction -> direction on the ground (the tilt foreshortens screen y)
+  const yaw = q && (q.x !== p.x || q.y !== p.y) ? Math.atan2(q.x - p.x, -(q.y - p.y) / Math.cos(tilt)) : 0;
+  const alt = kind === 'plane' ? Math.sin(Math.PI * progress) : 0;
+  const size = base * 1.35 * (FRAME_RADIUS / 0.62) * (1 + 0.22 * alt); // model image incl. margin, logical px
+  const lift = alt * base * 0.7 * (0.35 + Math.sin(tilt));
+  const dpr = ctx.getTransform().a || 1;
+  const px = size * dpr;
+
+  // shadow: the model seen from straight above, flattened onto the tilted ground
+  const top = r.render({ kind, color, yaw, pitch: 0, px });
+  ctx.save();
+  ctx.globalAlpha = alpha * (0.38 - 0.1 * alt);
+  ctx.filter = `brightness(0) blur(${(1.2 + 2 * alt) * unit}px)`;
+  const sx = p.x + alt * 5 * unit;
+  const sy = p.y + alt * 3 * unit;
+  ctx.translate(sx, sy);
+  ctx.scale(1, Math.cos(tilt));
+  ctx.drawImage(top, -size / 2, -size / 2, size, size);
+  ctx.restore();
+
+  // the vehicle itself, seen at the map's tilt
+  const img = r.render({ kind, color, yaw, pitch, px });
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.drawImage(img, p.x - size / 2, p.y - lift - size / 2, size, size);
+  ctx.restore();
+  const b = base * 0.8;
+  return { x: p.x - b / 2, y: p.y - lift - b / 2, w: b, h: b };
+}
+
+/** One marker and label per place, however many times it is visited. */
+function placeKey(stop: { name: string; lat: number; lng: number }): string {
+  return `${stop.name}|${stop.lat.toFixed(3)}|${stop.lng.toFixed(3)}`;
+}
+

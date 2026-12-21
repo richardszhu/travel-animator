@@ -56,7 +56,7 @@ export function SettingsPanel({ settings, onChange }: { settings: Partial<Settin
       <Seg
         label="Vehicles"
         value={s.vehicleStyle}
-        options={[['badge', 'Badges'], ['topdown', 'Top-down']]}
+        options={[['badge', 'Badges'], ['topdown', 'Top-down'], ['3d', '3D']]}
         onChange={(v) => set('vehicleStyle', v)}
       />
       <Seg label="Units" value={s.units} options={[['km', 'km'], ['mi', 'miles']]} onChange={(v) => set('units', v)} />
