@@ -134,6 +134,7 @@ Stop fields
   dwell       seconds to pause after arriving
   color       line colour override, e.g. "#ff0066"
   hideLabel   true to hide the stop name
+  layover     true for a place you only passed through (smaller, tagged "layover")
 
 Settings
   aspect      "16:9" | "9:16" | "1:1" | "4:5"
@@ -150,7 +151,7 @@ Settings
   units       "km" | "mi"
   stopZoom    0 – 16  minimum zoom at each stop (default 5)
   markerStyle "dot" | "pin"
-  vehicleStyle "badge" | "topdown"
+  vehicleStyle "badge" | "topdown" | "3d"
   modeStyles  { "flight": { "color": "#8ec5ff", "dash": "twotone" }, … }
               dash: solid | dashed | dotted | twotone
   showLabels, showTitle, showLegInfo, showStats, showUpcoming: true/false`;

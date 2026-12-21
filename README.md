@@ -79,6 +79,7 @@ A stop's `mode` is **how you travelled to it**, so the first stop has no mode.
 | `dwell` | Seconds to pause after arriving |
 | `color` | Line colour override |
 | `hideLabel` | `true` hides the stop's label |
+| `layover` | `true` for a place you only passed through, such as an airport connection: a smaller hollow marker, a label tagged "layover" and a brief pause |
 
 | Setting | Values (default) |
 |---|---|
@@ -95,7 +96,7 @@ A stop's `mode` is **how you travelled to it**, so the first stop has no mode.
 | `units` | `km` `mi` |
 | `stopZoom` | Minimum zoom at every departure and arrival so each stop is readable (default `5`; `0` only frames the leg) |
 | `markerStyle` | `dot` or `pin` (red map pins with labels underneath) |
-| `vehicleStyle` | `badge` (emoji in a circle) or `topdown` (white airliner, cars/trains/boats seen from above, turned to the route) |
+| `vehicleStyle` | `badge` (emoji in a circle), `topdown` (flat shapes seen from above) or `3d` (low-poly 3D plane, bus, car, train and ferry that turn with the route; the plane climbs above its shadow). Other modes use badges |
 | `modeStyles` | Per-mode overrides, e.g. `{"flight": {"color": "#8ec5ff", "dash": "twotone"}}`; dash is `solid`, `dashed`, `dotted` or `twotone` (coloured line with a white dashed centre) |
 | `showLabels` `showTitle` `showLegInfo` `showStats` `showUpcoming` | Toggle overlays |
 

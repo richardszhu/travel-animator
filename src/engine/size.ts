@@ -12,3 +12,12 @@ export function outputSize(aspect: Aspect, resolution: number): { width: number;
 export function logicalSize(aspect: Aspect): { width: number; height: number } {
   return outputSize(aspect, 540);
 }
+
+/**
+ * Margins kept free of UI in a tall (vertical) frame, where social apps overlay their own header,
+ * buttons and caption. Zero for landscape and square frames.
+ */
+export function safeInsets(width: number, height: number): { top: number; bottom: number } {
+  if (height < width * 1.4) return { top: 0, bottom: 0 };
+  return { top: height * 0.09, bottom: height * 0.17 };
+}

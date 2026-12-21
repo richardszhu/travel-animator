@@ -1,5 +1,6 @@
 import { bbox, compactLngs, fitBounds, lngFromMercX, latFromMercY, mercX, mercY, nearestLng, pointAt, type CameraFit } from '../geo';
 import type { Leg, LngLat, ResolvedTrip } from '../types';
+import { safeInsets } from './size';
 
 export type Camera = CameraFit;
 export type Phase = 'intro' | 'transition' | 'travel' | 'dwell' | 'outro';
@@ -44,6 +45,8 @@ export interface FrameState {
 export const TIMING = {
   transition: 1.4,
   dwell: 0.8,
+  /** A layover is only passed through, so the pause there is brief. */
+  layoverDwell: 0.25,
   outroTransition: 1.8,
   pop: 0.45,
 };
@@ -57,6 +60,9 @@ export const ease = {
     return 1 + c3 * (x - 1) ** 3 + c1 * (x - 1) ** 2;
   },
 };
+
+/** How much closer than the tilted minimum the flat whole-globe overview sits. */
+const GLOBE_OVERVIEW_ZOOM = 0.45;
 
 const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
 
@@ -74,7 +80,8 @@ export interface Padding {
 
 export function defaultPadding(vp: Viewport): Padding {
   const s = Math.min(vp.width, vp.height);
-  return { top: s * 0.16, bottom: s * 0.2, left: s * 0.1, right: s * 0.1 };
+  const safe = safeInsets(vp.width, vp.height);
+  return { top: s * 0.16 + safe.top, bottom: s * 0.2 + safe.bottom, left: s * 0.1, right: s * 0.1 };
 }
 
 export class Timeline {
@@ -114,6 +121,17 @@ export class Timeline {
       ? compactLngs(legs.flatMap((l) => [l.coords[0], ...l.coords.filter((_, i) => i % 4 === 0), l.coords[l.coords.length - 1]]))
       : trip.stops.map((s) => [s.lng, s.lat] as LngLat);
     this.tripFit = this.fit(all.length ? all : [[0, 20]], 1.2);
+    if (settings.projection === 'globe' && this.tripFit.zoom <= this.globeMinZoom() + 0.01 && trip.stops.length) {
+      // Zoomed all the way out, centre the globe on the middle of the stops' latitudes. The fit uses
+      // every route point, and great-circle arcs (e.g. New York to Seoul) bend towards the pole,
+      // which would tip the view north and push southern stops off the bottom.
+      const lats = trip.stops.map((s) => s.lat);
+      // Viewed flat, the globe can fill more of the frame than the tilted minimum allows.
+      this.tripFit = {
+        center: [this.tripFit.center[0], (Math.min(...lats) + Math.max(...lats)) / 2],
+        zoom: this.tripFit.zoom + GLOBE_OVERVIEW_ZOOM,
+      };
+    }
     const box = bbox(all.length ? all : [[0, 20]]);
     this.lngSpan = box[2] - box[0];
     this.legFits = legs.map((l) => this.fit(l.coords));
@@ -131,7 +149,7 @@ export class Timeline {
       push({ phase: 'travel', leg: leg.index }, legDuration(leg, speed));
       this.legEndTimes[leg.index] = t;
       cam = this.legCamera(leg.index, 1);
-      push({ phase: 'dwell', leg: leg.index, camFrom: cam, camTo: cam }, (leg.to.dwell ?? TIMING.dwell) / speed);
+      push({ phase: 'dwell', leg: leg.index, camFrom: cam, camTo: cam }, (leg.to.dwell ?? (leg.to.layover ? TIMING.layoverDwell : TIMING.dwell)) / speed);
     }
     this.outroTransition = Math.max(TIMING.outroTransition, this.transitionDuration(cam, this.tripFit)) / speed;
     // a globe spin across a wide trip needs extra time (~60°/s)
@@ -153,8 +171,25 @@ export class Timeline {
     const maxZoom = this.trip.settings.mapStyle === 'satellite' ? 12 : 15;
     const f = fitBounds(bbox(points), this.vp.width, this.vp.height, this.pad, 0.4, maxZoom);
     // On a globe a hemisphere is the most you can see anyway; keep the globe filling the frame.
-    const minZoom = this.trip.settings.projection === 'globe' ? 1.25 + Math.log2(Math.min(this.vp.width, this.vp.height) / 540) : 0.4;
+    const minZoom = this.trip.settings.projection === 'globe' ? this.globeMinZoom() : 0.4;
     return { center: f.center, zoom: Math.max(minZoom, f.zoom - zoomOut) };
+  }
+
+  /** Zoom at which the whole globe fills the frame. */
+  private globeMinZoom(): number {
+    return 1.25 + Math.log2(Math.min(this.vp.width, this.vp.height) / 540);
+  }
+
+  /**
+   * Camera tilt at a zoom level. Tilt reads well close up, but on a whole-globe view it hides the far
+   * half of the planet, so on a globe it eases to flat as the camera pulls all the way out.
+   */
+  pitchAt(zoom: number): number {
+    const { pitch, projection } = this.trip.settings;
+    if (projection !== 'globe') return pitch;
+    const z0 = this.globeMinZoom();
+    const x = clamp01((zoom - z0 - GLOBE_OVERVIEW_ZOOM) / 1.0);
+    return pitch * x * x * (3 - 2 * x);
   }
 
   /** Camera while the vehicle is at eased progress p (0..1) along leg i. */
